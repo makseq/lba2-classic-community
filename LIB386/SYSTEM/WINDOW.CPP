@@ -255,7 +255,15 @@ bool ResizeWindowSurface(U32 newW, U32 newH) {
        ignores the dimension change but the texture below still needs the new
        size so the renderer scales the correct pixel count to fit the
        physical display. */
-    SDL_SetWindowSize(sdlWindow, (int)newW, (int)newH);
+    /* Framebuffer size and window size are independent: SDL logical
+       presentation owns the mapping, so a smaller framebuffer scales up inside
+       the window the player already has instead of shrinking it. Only grow. */
+    int curW = 0, curH = 0;
+    SDL_GetWindowSize(sdlWindow, &curW, &curH);
+    if ((int)newW > curW || (int)newH > curH) {
+        SDL_SetWindowSize(sdlWindow, (int)newW > curW ? (int)newW : curW,
+                          (int)newH > curH ? (int)newH : curH);
+    }
 
     /* The streaming texture is fixed-dimension at creation; recreate at the
        new size.  Renderer and window survive untouched, so fullscreen state,

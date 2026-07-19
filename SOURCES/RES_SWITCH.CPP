@@ -5,6 +5,8 @@
 
 #include "RES_SWITCH.H"
 
+#include <stdlib.h>
+
 #include "ANIMTEX.H"     /* InitPlasmaMenu, DoTextureAnimation (plasma fire bar) */
 #include "RES_CATALOG.H" /* RES_MIN_W / RES_MAX_W / RES_MIN_H / RES_MAX_H bounds */
 #include "C_EXTERN.H"
@@ -51,6 +53,39 @@
    so Res_Switch (below) and the boot resolver (further down) both see it. */
 static bool g_resIsAutoDerived = false;
 bool Res_ResolutionIsAutoDerived(void) { return g_resIsAutoDerived; }
+
+/* The resolution the player chose. Tracked apart from ModeDesiredX/Y because
+   those hold whatever the current scene renders at, and an interior downshift
+   must neither be persisted nor become the size an exterior returns to. */
+static U32 g_baseW = 0;
+static U32 g_baseH = 0;
+
+void Res_BaseDimensions(U32 *outW, U32 *outH) {
+    *outW = (g_baseW != 0) ? g_baseW : ModeDesiredX;
+    *outH = (g_baseH != 0) ? g_baseH : ModeDesiredY;
+}
+
+/* Isometric interiors are drawn from pre-rendered brick sprites, and the iso
+   projectors take no focal argument, so nothing in an interior scales with the
+   framebuffer: a bigger one only reveals more empty space around the room.
+   Rendering interiors at 1/N and letting the present stretch them is therefore
+   magnification rather than a loss of detail. 1 disables it. */
+static S32 g_isoDiv = 0; /* 0 = not yet read from the environment */
+
+static S32 Res_InteriorDivisor(void) {
+    if (g_isoDiv == 0) {
+        const char *env = getenv("LBA2_ISO_DIV");
+        S32 v = (env != NULL) ? (S32)atoi(env) : 1;
+        if (v < 1)
+            v = 1;
+        if (v > 4)
+            v = 4;
+        g_isoDiv = v;
+    }
+    return g_isoDiv;
+}
+
+static bool Res_SwitchEx(U32 newW, U32 newH, bool playerChoice);
 
 /* Scratch-buffer size for the transient, heap-free boot reads of lba2.cfg
    (Res_LoadBootDimensions / Res_LoadBootFullscreen). A fully-populated valid
@@ -122,7 +157,13 @@ static bool ResizeSdlSurfaces(U32 w, U32 h) {
     return true;
 }
 
-bool Res_Switch(U32 newW, U32 newH) {
+bool Res_Switch(U32 newW, U32 newH) { return Res_SwitchEx(newW, newH, true); }
+
+static bool Res_SwitchEx(U32 newW, U32 newH, bool playerChoice) {
+    if (playerChoice) {
+        g_baseW = newW;
+        g_baseH = newH;
+    }
     if (!Res_ValidateDimensions(newW, newH)) {
         LogPrintf("Res_Switch: invalid target %ux%u (need %d..%dx%d..%d, W%%8==0)\n",
                   newW, newH, RES_MIN_W, RES_MAX_W,
@@ -135,7 +176,8 @@ bool Res_Switch(U32 newW, U32 newH) {
        a frame.  The caller (console verb / menu) can rely on this. */
     if (ModeDesiredX == newW && ModeDesiredY == newH) {
         /* Confirming the current mode is still an explicit choice. */
-        g_resIsAutoDerived = false;
+        if (playerChoice)
+            g_resIsAutoDerived = false;
         return true;
     }
 
@@ -248,9 +290,40 @@ bool Res_Switch(U32 newW, U32 newH) {
                 (int)wasFullscreen, (int)isFullscreen);
     }
     /* The switch landed: this is now an explicit player resolution, so let
-       WriteConfigFile persist it across launches. */
-    g_resIsAutoDerived = false;
+       WriteConfigFile persist it across launches. A scene-driven switch is not
+       a preference and must never freeze an interior size into the cfg. */
+    if (playerChoice)
+        g_resIsAutoDerived = false;
     return true;
+}
+
+/*══════════════════════════════════════════════════════════════════════════*/
+void Res_ApplySceneRenderSize(void) {
+    const S32 div = Res_InteriorDivisor();
+    if (div <= 1)
+        return;
+
+    /* First scene of the run: whatever we are at is the player's baseline. */
+    if (g_baseW == 0 || g_baseH == 0) {
+        g_baseW = ModeDesiredX;
+        g_baseH = ModeDesiredY;
+    }
+
+    U32 targetW = g_baseW;
+    U32 targetH = g_baseH;
+    if (CubeMode == CUBE_INTERIEUR) {
+        targetW = (g_baseW / (U32)div) & ~7u; /* width stays a multiple of 8 */
+        targetH = g_baseH / (U32)div;
+        if (targetW < RES_MIN_W || targetH < RES_MIN_H) {
+            targetW = g_baseW;
+            targetH = g_baseH;
+        }
+    }
+
+    if (targetW == ModeDesiredX && targetH == ModeDesiredY)
+        return;
+
+    Res_SwitchEx(targetW, targetH, false);
 }
 
 /*══════════════════════════════════════════════════════════════════════════*
