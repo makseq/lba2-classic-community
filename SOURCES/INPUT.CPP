@@ -196,12 +196,22 @@ void ReadInputConfig(void) {
         }
 
         /* Blindage si les Inputs sont configurés à 0.
-           A cfg whose whole Input* block is zero leaves the game unplayable:
-           the menu still opens (its key is not in this table) but nothing
-           moves. That state is never something a player can produce from the
-           remap screen, so treat an entirely empty table as corrupt and fall
-           back to the defaults. Restoring the whole table rather than
-           per-entry keeps a partially customised layout untouched. */
+           A cfg with no input bindings at all leaves the game unplayable: the
+           menu still opens, because its key is not in this table, but nothing
+           moves. Clearing every keyboard binding IS reachable from the remap
+           screen, so an empty keyboard table alone is not proof of corruption
+           -- a gamepad-only layout looks exactly like that. Requiring the
+           gamepad table to be empty as well distinguishes the two, and leaves
+           a partially customised layout untouched either way. */
+        if (!initkeys) {
+            for (n = 0; n < MAX_INPUT; n++) {
+                if (GamepadKeys[n].Key1 OR GamepadKeys[n].Key2) {
+                    initkeys = TRUE;
+                    break;
+                }
+            }
+        }
+
         if (!initkeys) {
             Log_Warn("Keyboard bindings in the config are all unset; "
                      "restoring the default layout.");

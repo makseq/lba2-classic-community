@@ -87,6 +87,26 @@ static S32 Res_InteriorDivisor(void) {
 
 static bool Res_SwitchEx(U32 newW, U32 newH, bool playerChoice);
 
+/* What a base resolution actually renders at in the current scene. Interiors
+   may render smaller; everything else renders at the base. */
+static void Res_SceneTarget(U32 baseW, U32 baseH, U32 *outW, U32 *outH) {
+    const S32 div = Res_InteriorDivisor();
+
+    *outW = baseW;
+    *outH = baseH;
+    if (div <= 1 || CubeMode != CUBE_INTERIEUR)
+        return;
+
+    {
+        const U32 w = (baseW / (U32)div) & ~7u; /* width stays a multiple of 8 */
+        const U32 h = baseH / (U32)div;
+        if (w >= RES_MIN_W && h >= RES_MIN_H) {
+            *outW = w;
+            *outH = h;
+        }
+    }
+}
+
 /* Scratch-buffer size for the transient, heap-free boot reads of lba2.cfg
    (Res_LoadBootDimensions / Res_LoadBootFullscreen). A fully-populated valid
    cfg is already ~6 KB (72 keyboard + 72 gamepad bindings from MAX_INPUT, plus
@@ -125,12 +145,12 @@ static bool RebuildEngineBuffers(U32 w, U32 h) {
     return true;
 }
 
-static bool ResizeSdlSurfaces(U32 w, U32 h) {
+static bool ResizeSdlSurfaces(U32 w, U32 h, bool keepWindowSize) {
     /* Resize in place rather than destroy+recreate.  The SDL window itself
        (and therefore fullscreen state, focus, and the player's window
        position in windowed mode) survives the switch.  Only the streaming
        texture and the Phys present-buffer change dimensions. */
-    if (!ResizeWindowSurface(w, h))
+    if (!ResizeWindowSurface(w, h, keepWindowSize))
         return false;
     if (!ResizeVideoSurface(w, h))
         return false;
@@ -157,13 +177,35 @@ static bool ResizeSdlSurfaces(U32 w, U32 h) {
     return true;
 }
 
-bool Res_Switch(U32 newW, U32 newH) { return Res_SwitchEx(newW, newH, true); }
+bool Res_Switch(U32 newW, U32 newH) {
+    /* A player picks a resolution, not a framebuffer size: the pick is the new
+       base, and what the current scene renders at follows from it. Committing
+       the base only once the switch has landed keeps a rejected or failed
+       target from becoming the size everything else is derived from -- and
+       from being persisted. */
+    const U32 prevBaseW = g_baseW;
+    const U32 prevBaseH = g_baseH;
+    U32 targetW, targetH;
+
+    if (!Res_ValidateDimensions(newW, newH)) {
+        LogPrintf("Res_Switch: invalid target %ux%u (need %d..%dx%d..%d, W%%8==0)\n",
+                  newW, newH, RES_MIN_W, RES_MAX_W, RES_MIN_H, RES_MAX_H);
+        return false;
+    }
+
+    g_baseW = newW;
+    g_baseH = newH;
+    Res_SceneTarget(newW, newH, &targetW, &targetH);
+
+    if (!Res_SwitchEx(targetW, targetH, true)) {
+        g_baseW = prevBaseW;
+        g_baseH = prevBaseH;
+        return false;
+    }
+    return true;
+}
 
 static bool Res_SwitchEx(U32 newW, U32 newH, bool playerChoice) {
-    if (playerChoice) {
-        g_baseW = newW;
-        g_baseH = newH;
-    }
     if (!Res_ValidateDimensions(newW, newH)) {
         LogPrintf("Res_Switch: invalid target %ux%u (need %d..%dx%d..%d, W%%8==0)\n",
                   newW, newH, RES_MIN_W, RES_MAX_W,
@@ -187,11 +229,11 @@ static bool Res_SwitchEx(U32 newW, U32 newH, bool playerChoice) {
 
     TeardownEngineBuffers();
 
-    if (!RebuildEngineBuffers(newW, newH) || !ResizeSdlSurfaces(newW, newH)) {
+    if (!RebuildEngineBuffers(newW, newH) || !ResizeSdlSurfaces(newW, newH, !playerChoice)) {
         LogPrintf("Res_Switch: rebuild at %ux%u failed, reverting to %ux%u\n",
                   newW, newH, oldW, oldH);
         TeardownEngineBuffers();
-        if (!RebuildEngineBuffers(oldW, oldH) || !ResizeSdlSurfaces(oldW, oldH)) {
+        if (!RebuildEngineBuffers(oldW, oldH) || !ResizeSdlSurfaces(oldW, oldH, !playerChoice)) {
             /* The previous mode worked moments ago, so this should be
                impossible.  If it does happen we have no surface to fall back
                to — the engine is wedged.  TheEnd() is the existing fail-fast
@@ -299,8 +341,9 @@ static bool Res_SwitchEx(U32 newW, U32 newH, bool playerChoice) {
 
 /*══════════════════════════════════════════════════════════════════════════*/
 void Res_ApplySceneRenderSize(void) {
-    const S32 div = Res_InteriorDivisor();
-    if (div <= 1)
+    U32 targetW, targetH;
+
+    if (Res_InteriorDivisor() <= 1)
         return;
 
     /* First scene of the run: whatever we are at is the player's baseline. */
@@ -309,17 +352,7 @@ void Res_ApplySceneRenderSize(void) {
         g_baseH = ModeDesiredY;
     }
 
-    U32 targetW = g_baseW;
-    U32 targetH = g_baseH;
-    if (CubeMode == CUBE_INTERIEUR) {
-        targetW = (g_baseW / (U32)div) & ~7u; /* width stays a multiple of 8 */
-        targetH = g_baseH / (U32)div;
-        if (targetW < RES_MIN_W || targetH < RES_MIN_H) {
-            targetW = g_baseW;
-            targetH = g_baseH;
-        }
-    }
-
+    Res_SceneTarget(g_baseW, g_baseH, &targetW, &targetH);
     if (targetW == ModeDesiredX && targetH == ModeDesiredY)
         return;
 
@@ -726,8 +759,9 @@ ResRevertChoice Res_RunRevertDialogIfPending(void) {
            keep recording the last *confirmed* resolution. */
         WriteConfigFile();
     } else /* RES_REVERT_REVERT */ {
-        /* Recursive Res_Switch to the previous (W, H). The orchestrator
-           handles the no-op case (already at prev W,H) cleanly. */
+        /* Restore the previous *base*: s_revertPrev holds what the player
+           had chosen, so reverting inside an interior must not adopt that
+           interior's reduced framebuffer as the new base. */
         Res_Switch(s_revertPrevW, s_revertPrevH);
     }
 
