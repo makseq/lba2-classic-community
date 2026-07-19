@@ -31,6 +31,13 @@ extern "C" {
 
 extern S32 PolyTexFilter; /* one of POLY_TEX_FILTER_* */
 
+/* Ordered dither on the Gouraud shade row. The baked vertex light is 4 bits,
+   the CLUT holds 16 shade rows per fog band and the palette ramps are 16 steps,
+   so three 16-step quantisations land on top of each other and a large lit
+   surface steps visibly. Dithering trades a little spatial noise for one extra
+   effective level. 0 = off and bit-exact with the original. */
+extern S32 GfxDitherShading;
+
 /* Indexed [level][a<<8 | b]. POLY_BLEND below takes a *weight* 0..3 rather than
    a level: weight 0 means "pure a" and so has no table of its own, which is why
    the macro indexes with weight-1. */

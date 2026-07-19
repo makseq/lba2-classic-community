@@ -2366,6 +2366,13 @@ void ReadConfigFile(void) {
 
     DisplayVSync = DefFileBufferReadValueDefault("VSync", TRUE);
 
+    GfxDitherShading = DefFileBufferReadValueDefault("DitherShading", FALSE) ? TRUE : FALSE;
+    {
+        const char *env = getenv("LBA2_DITHER");
+        if (env != NULL)
+            GfxDitherShading = (atoi(env) != 0) ? TRUE : FALSE;
+    }
+
     PolyTexFilter = DefFileBufferReadValueDefault("TextureFilter", POLY_TEX_FILTER_OFF);
     if (PolyTexFilter < POLY_TEX_FILTER_OFF || PolyTexFilter > POLY_TEX_FILTER_BILINEAR)
         PolyTexFilter = POLY_TEX_FILTER_OFF;
@@ -2519,6 +2526,7 @@ void WriteConfigFile(void) {
     DefFileBufferWriteValue("DisplayFullScreen", DisplayFullScreen);
     DefFileBufferWriteValue("VSync", DisplayVSync);
     DefFileBufferWriteValue("TextureFilter", PolyTexFilter);
+    DefFileBufferWriteValue("DitherShading", GfxDitherShading);
     DefFileBufferWriteValue("FixedTimestep", FixedTimestep);
     DefFileBufferWriteValue("ConsoleToggleKey", Console_GetToggleScancode());
     /* Render resolution. Read at boot by Res_LoadBootDimensions (CLI > cfg >
