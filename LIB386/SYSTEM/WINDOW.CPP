@@ -34,16 +34,47 @@ static void ApplyGameWindowHideSystemCursor(void) {
     SDL_SetCursor(NULL);
 }
 
-/* Scale filter applied when the framebuffer is stretched to the window.
-   NEAREST is the shipped default (crisp pixels); LINEAR smooths the
-   non-integer upscale. Override with LBA2_SCALE_MODE=linear|nearest. */
+/* Scale filter applied when the framebuffer is stretched to the window,
+   selected with LBA2_SCALE_MODE=nearest|linear|pixelart.
+
+   NEAREST is the default and the only one that is exactly the historical
+   output. It is also uneven at a non-integer window scale: 1728x1080 shown on
+   3840x2400 is 20/9, so a source pixel becomes two output pixels here and
+   three there. LINEAR removes that unevenness but softens the 2D layer with
+   it. PIXELART keeps texel interiors crisp and interpolates only across the
+   texel seam, which is the middle ground -- it needs SDL 3.4 at both compile
+   and run time, so it degrades to NEAREST rather than failing. */
 static SDL_ScaleMode ResolveScaleMode(void) {
     const char *mode = SDL_getenv("LBA2_SCALE_MODE");
-    if (mode != NULL && (SDL_strcasecmp(mode, "linear") == 0 ||
-                         SDL_strcasecmp(mode, "1") == 0)) {
+    if (mode == NULL) {
+        return SDL_SCALEMODE_NEAREST;
+    }
+    if (SDL_strcasecmp(mode, "linear") == 0 || SDL_strcasecmp(mode, "1") == 0) {
         return SDL_SCALEMODE_LINEAR;
     }
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    if (SDL_strcasecmp(mode, "pixelart") == 0) {
+        /* Built against 3.4 headers is not the same as running on a 3.4
+           runtime; an older one silently rejects the mode and leaves the
+           texture on its default. */
+        if (SDL_GetVersion() >= SDL_VERSIONNUM(3, 4, 0)) {
+            return SDL_SCALEMODE_PIXELART;
+        }
+        Log_Warn("LBA2_SCALE_MODE=pixelart needs SDL 3.4 at runtime; "
+                 "this build is linked against an older one. Using nearest.");
+    }
+#endif
     return SDL_SCALEMODE_NEAREST;
+}
+
+/* Apply the chosen filter and say so if the runtime refused it, rather than
+   leaving the texture on a mode nobody asked for. */
+static void ApplyScaleMode(SDL_Texture *texture) {
+    const SDL_ScaleMode mode = ResolveScaleMode();
+    if (!SDL_SetTextureScaleMode(texture, mode)) {
+        Log_Warn("Unable to set texture scale mode.\n\tSDL message: %s",
+                 SDL_GetError());
+    }
 }
 
 /* Tell SDL to present the framebuffer centered and aspect-fit (letterbox /
@@ -185,7 +216,7 @@ bool CreateWindowSurface(U32 resX, U32 resY, bool fullscreen) {
         return false;
     }
 
-    SDL_SetTextureScaleMode(sdlTexture, ResolveScaleMode());
+    ApplyScaleMode(sdlTexture);
     windowSurfaceResX = resX;
     windowSurfaceResY = resY;
     SetLogicalPresentation(resX, resY);
@@ -281,7 +312,7 @@ bool ResizeWindowSurface(U32 newW, U32 newH) {
                   newW, newH, errorMsg);
         return false;
     }
-    SDL_SetTextureScaleMode(sdlTexture, ResolveScaleMode());
+    ApplyScaleMode(sdlTexture);
 
     windowSurfaceResX = newW;
     windowSurfaceResY = newH;
