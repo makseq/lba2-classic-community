@@ -34,6 +34,18 @@ static void ApplyGameWindowHideSystemCursor(void) {
     SDL_SetCursor(NULL);
 }
 
+/* Scale filter applied when the framebuffer is stretched to the window.
+   NEAREST is the shipped default (crisp pixels); LINEAR smooths the
+   non-integer upscale. Override with LBA2_SCALE_MODE=linear|nearest. */
+static SDL_ScaleMode ResolveScaleMode(void) {
+    const char *mode = SDL_getenv("LBA2_SCALE_MODE");
+    if (mode != NULL && (SDL_strcasecmp(mode, "linear") == 0 ||
+                         SDL_strcasecmp(mode, "1") == 0)) {
+        return SDL_SCALEMODE_LINEAR;
+    }
+    return SDL_SCALEMODE_NEAREST;
+}
+
 /* Tell SDL to present the framebuffer centered and aspect-fit (letterbox /
    pillarbox) at the given logical size. Applied whenever the renderer or
    texture is (re)created. SDL then owns both the on-screen present rect and the
@@ -173,7 +185,7 @@ bool CreateWindowSurface(U32 resX, U32 resY, bool fullscreen) {
         return false;
     }
 
-    SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureScaleMode(sdlTexture, ResolveScaleMode());
     windowSurfaceResX = resX;
     windowSurfaceResY = resY;
     SetLogicalPresentation(resX, resY);
@@ -261,7 +273,7 @@ bool ResizeWindowSurface(U32 newW, U32 newH) {
                   newW, newH, errorMsg);
         return false;
     }
-    SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureScaleMode(sdlTexture, ResolveScaleMode());
 
     windowSurfaceResX = newW;
     windowSurfaceResY = newH;
