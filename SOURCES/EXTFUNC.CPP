@@ -12,6 +12,23 @@
 #include "INPUT.H"
 
 #include <stdio.h>
+#include <stdlib.h>
+
+/* Supersampling factor from the LBA2_SSAA environment variable (1 = off).
+   Clamped to [1,4]; the caller pairs it with an N-times-larger framebuffer. */
+static S32 Ssaa_Factor(void) {
+    static S32 cached = 0;
+    if (cached == 0) {
+        const char *env = getenv("LBA2_SSAA");
+        S32 v = (env != NULL) ? (S32)atoi(env) : 1;
+        if (v < 1)
+            v = 1;
+        if (v > 4)
+            v = 4;
+        cached = v;
+    }
+    return cached;
+}
 
 #include <SVGA/SCREEN.H>
 #include <SYSTEM/KEYBOARD_KEYS.H>
@@ -109,8 +126,14 @@ void Init3DExtView(void) {
     S32 nearClip = CLIP_NEAR;
     if (ModeDesiredY > 480)
         nearClip = CLIP_NEAR * 480 / (S32)ModeDesiredY;
+    /* Supersampling: the focal (ChampX/ChampZ) is fixed, so a larger
+       framebuffer normally widens the FOV instead of adding detail. Scaling
+       the focal by the same factor keeps the framing identical, turning the
+       extra pixels into subsamples that the LINEAR present averages down.
+       LBA2_SSAA=N means "render N times the base resolution per axis". */
+    S32 ssaa = Ssaa_Factor();
     SetProjection((S32)(ModeDesiredX / 2), (S32)(ModeDesiredY / 2),
-                  nearClip, ChampX, ChampZ);
+                  nearClip, ChampX * ssaa, ChampZ * ssaa);
     SetFollowCamera(VueOffsetX, VueOffsetY, VueOffsetZ,
                     AlphaCam, BetaCam, GammaCam,
                     VueDistance);
