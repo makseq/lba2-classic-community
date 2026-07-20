@@ -37,31 +37,35 @@ static void ApplyGameWindowHideSystemCursor(void) {
 /* Scale filter applied when the framebuffer is stretched to the window,
    selected with LBA2_SCALE_MODE=nearest|linear|pixelart.
 
-   NEAREST is the default and the only one that is exactly the historical
-   output. It is also uneven at a non-integer window scale: 1728x1080 shown on
-   3840x2400 is 20/9, so a source pixel becomes two output pixels here and
-   three there. LINEAR removes that unevenness but softens the 2D layer with
-   it. PIXELART keeps texel interiors crisp and interpolates only across the
-   texel seam, which is the middle ground -- it needs SDL 3.4 at both compile
-   and run time, so it degrades to NEAREST rather than failing. */
+   PIXELART is the default: it keeps texel interiors crisp and interpolates
+   only across the texel seam. NEAREST is the historical output exactly, but it
+   is uneven at a non-integer window scale -- 1728x1080 shown on 3840x2400 is
+   20/9, so a source pixel becomes two output pixels here and three there.
+   LINEAR removes that unevenness by softening the fixed-pixel 2D layer along
+   with everything else.
+
+   PIXELART needs SDL 3.4 at both compile and run time and degrades to NEAREST
+   rather than failing, which is why the two guards below differ: the compile
+   one keeps older SDL building, the runtime one catches headers and runtime
+   disagreeing. */
 static SDL_ScaleMode ResolveScaleMode(void) {
     const char *mode = SDL_getenv("LBA2_SCALE_MODE");
-    if (mode == NULL) {
-        return SDL_SCALEMODE_NEAREST;
-    }
-    if (SDL_strcasecmp(mode, "linear") == 0 || SDL_strcasecmp(mode, "1") == 0) {
+    if (mode != NULL && (SDL_strcasecmp(mode, "linear") == 0 || SDL_strcasecmp(mode, "1") == 0)) {
         return SDL_SCALEMODE_LINEAR;
     }
+    if (mode != NULL && (SDL_strcasecmp(mode, "nearest") == 0 || SDL_strcasecmp(mode, "0") == 0)) {
+        return SDL_SCALEMODE_NEAREST;
+    }
 #if SDL_VERSION_ATLEAST(3, 4, 0)
-    if (SDL_strcasecmp(mode, "pixelart") == 0) {
+    if (mode == NULL || SDL_strcasecmp(mode, "pixelart") == 0) {
         /* Built against 3.4 headers is not the same as running on a 3.4
            runtime; an older one silently rejects the mode and leaves the
            texture on its default. */
         if (SDL_GetVersion() >= SDL_VERSIONNUM(3, 4, 0)) {
             return SDL_SCALEMODE_PIXELART;
         }
-        Log_Warn("LBA2_SCALE_MODE=pixelart needs SDL 3.4 at runtime; "
-                 "this build is linked against an older one. Using nearest.");
+        Log_Warn("The pixelart scale mode needs SDL 3.4 at runtime; this "
+                 "build is linked against an older one. Using nearest.");
     }
 #endif
     return SDL_SCALEMODE_NEAREST;

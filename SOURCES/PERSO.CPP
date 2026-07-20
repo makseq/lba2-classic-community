@@ -2374,7 +2374,7 @@ void ReadConfigFile(void) {
 
     DisplayVSync = DefFileBufferReadValueDefault("VSync", TRUE);
 
-    GfxDitherShading = DefFileBufferReadValueDefault("DitherShading", FALSE) ? TRUE : FALSE;
+    GfxDitherShading = DefFileBufferReadValueDefault("DitherShading", TRUE) ? TRUE : FALSE;
     StoredDitherShading = GfxDitherShading;
     EnvDitherShading = -1;
     {
@@ -2385,7 +2385,7 @@ void ReadConfigFile(void) {
         }
     }
 
-    PolyTexFilter = DefFileBufferReadValueDefault("TextureFilter", POLY_TEX_FILTER_OFF);
+    PolyTexFilter = DefFileBufferReadValueDefault("TextureFilter", POLY_TEX_FILTER_BILINEAR);
     if (PolyTexFilter < POLY_TEX_FILTER_OFF || PolyTexFilter > POLY_TEX_FILTER_BILINEAR)
         PolyTexFilter = POLY_TEX_FILTER_OFF;
     StoredTexFilter = PolyTexFilter;

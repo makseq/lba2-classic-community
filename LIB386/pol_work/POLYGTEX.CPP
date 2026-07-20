@@ -33,7 +33,7 @@
    The row must stay inside the 16-row CLUT window (POLY.CPP builds it as
    PtrCLUTFog + ((defaultline << 8) & 0xF000)), so the incremented level is
    masked; terrain reaches level 14, and 15 is the last row that exists. */
-S32 GfxDitherShading = 0;
+S32 GfxDitherShading = 1;
 
 static const U8 GTEX_Bayer4[16] = {0, 128, 32, 160, 192, 64, 224, 96,
                                    48, 176, 16, 144, 240, 112, 208, 80};

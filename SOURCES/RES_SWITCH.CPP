@@ -75,7 +75,7 @@ static S32 g_isoDiv = 0; /* 0 = not yet read from the environment */
 static S32 Res_InteriorDivisor(void) {
     if (g_isoDiv == 0) {
         const char *env = getenv("LBA2_ISO_DIV");
-        S32 v = (env != NULL) ? (S32)atoi(env) : 1;
+        S32 v = (env != NULL) ? (S32)atoi(env) : 2;
         if (v < 1)
             v = 1;
         if (v > 4)

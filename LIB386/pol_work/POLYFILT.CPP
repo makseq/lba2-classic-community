@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-S32 PolyTexFilter = POLY_TEX_FILTER_OFF;
+S32 PolyTexFilter = POLY_TEX_FILTER_BILINEAR;
 U8 PolyBlendLUT[3][65536];
 
 static U8 s_palette[768];
